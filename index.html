@@ -146,8 +146,8 @@
     let loopRunning = false;
 
     // Longest side we downscale each captured frame to before OCR.
-    // Smaller = faster but less accurate. 1000px is a decent balance.
-    const OCR_MAX_SIDE = 1000;
+    // Smaller = faster but less accurate. Spine text is small, so keep it high.
+    const OCR_MAX_SIDE = 1400;
 
     function setStatus(text, kind) {
       statusText.textContent = text;
@@ -189,9 +189,18 @@
       return 1 - d / Math.max(a.length, b.length);
     }
 
+    // How well does a target token match one OCR word? Substring containment
+    // (either direction) counts as a strong hit — this rescues cases like the
+    // target "wolf" appearing inside a run-together OCR token "redwolf", or OCR
+    // dropping a letter ("wol"). Otherwise fall back to edit-distance similarity.
+    const WORD_SIM = 0.72;      // how close a single word must be to count
+    function tokenScore(tok, wnorm) {
+      if (wnorm.length >= 3 && (wnorm.includes(tok) || tok.includes(wnorm))) return 1;
+      return similarity(tok, wnorm);
+    }
+
     // Given OCR words (with boxes) and the target, decide if it's a match and
     // return the boxes of the words that contributed.
-    const WORD_SIM = 0.72;      // how close a single word must be to count
     function matchTarget(words, tokens) {
       if (!tokens.length) return null;
       const matchedBoxes = [];
@@ -199,13 +208,13 @@
       for (const tok of tokens) {
         let best = 0, bestWord = null;
         for (const w of words) {
-          const sim = similarity(tok, w.norm);
-          if (sim > best) { best = sim; bestWord = w; }
+          const s = tokenScore(tok, w.norm);
+          if (s > best) { best = s; bestWord = w; }
         }
         if (best >= WORD_SIM && bestWord) { hit++; matchedBoxes.push(bestWord.box); }
       }
       const score = hit / tokens.length;
-      // Require most of a multi-word title, or an exact-ish hit on a 1-word title.
+      // Require most of a multi-word title, or a solid hit on a 1-word title.
       const need = tokens.length === 1 ? 1 : 0.6;
       if (score >= need) return { score, boxes: matchedBoxes };
       return null;
@@ -213,24 +222,30 @@
 
     // ---- Frame capture + orientation passes --------------------------------
 
-    // Draw the current video frame into `work`, scaled down, at a given
-    // rotation (0 or 90 deg clockwise). Returns the scale + rotation info so we
-    // can map OCR boxes back to full video-frame coordinates.
-    function grabFrame(rotate90) {
-      const vw = video.videoWidth, vh = video.videoHeight;
-      const scale = Math.min(1, OCR_MAX_SIDE / Math.max(vw, vh));
-      const sw = Math.round(vw * scale), sh = Math.round(vh * scale);
-      if (rotate90) {
+    // Draw a source frame into `work`, scaled down, rotated by `rotDeg`
+    // (0, 90 clockwise, or -90 counter-clockwise). Book spines usually read
+    // top-to-bottom, so -90 is what straightens them for OCR. Returns the
+    // scale + rotation info so OCR boxes can be mapped back to source coords.
+    // `source` is a <video>/<canvas>/<img>; srcW/srcH are its pixel dims.
+    function grabFrame(source, srcW, srcH, rotDeg) {
+      const scale = Math.min(1, OCR_MAX_SIDE / Math.max(srcW, srcH));
+      const sw = Math.round(srcW * scale), sh = Math.round(srcH * scale);
+      wctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (rotDeg === 90) {          // rotate content clockwise
         work.width = sh; work.height = sw;
-        wctx.save();
         wctx.translate(work.width, 0);
         wctx.rotate(Math.PI / 2);
-        wctx.drawImage(video, 0, 0, sw, sh);
-        wctx.restore();
-      } else {
+        wctx.drawImage(source, 0, 0, sw, sh);
+      } else if (rotDeg === -90) {  // rotate content counter-clockwise
+        work.width = sh; work.height = sw;
+        wctx.translate(0, work.height);
+        wctx.rotate(-Math.PI / 2);
+        wctx.drawImage(source, 0, 0, sw, sh);
+      } else {                       // 0
         work.width = sw; work.height = sh;
-        wctx.drawImage(video, 0, 0, sw, sh);
+        wctx.drawImage(source, 0, 0, sw, sh);
       }
+      wctx.setTransform(1, 0, 0, 1, 0, 0);
       // Light contrast boost + grayscale to help OCR on spines.
       const img = wctx.getImageData(0, 0, work.width, work.height);
       const d = img.data;
@@ -241,23 +256,28 @@
         d[i] = d[i + 1] = d[i + 2] = g;
       }
       wctx.putImageData(img, 0, 0);
-      return { scale, rotate90, sw, sh };
+      return { scale, rotDeg, sw, sh };
     }
 
-    // Map an OCR bbox (in `work` coords) back to full video-frame coords.
+    // Map one point from `work` (rotated, scaled) coords back to source pixels.
+    function mapPoint(rx, ry, info) {
+      const { scale, rotDeg, sw, sh } = info;
+      let oxs, oys;
+      if (rotDeg === 90) { oxs = ry; oys = sh - rx; }        // inverse of +90 CW
+      else if (rotDeg === -90) { oxs = sw - ry; oys = rx; }  // inverse of -90 CCW
+      else { oxs = rx; oys = ry; }
+      return { x: oxs / scale, y: oys / scale };
+    }
+
+    // Map an OCR bbox back to source coords by transforming all four corners.
     function mapBox(bbox, info) {
-      const { scale, rotate90, sw } = info;
-      let x0, y0, x1, y1;
-      if (rotate90) {
-        // work point (rx,ry) -> scaled-orig (ry, sw - rx)  [inverse of 90 CW]
-        const ax = bbox.y0, ay = sw - bbox.x1;
-        const bx = bbox.y1, by = sw - bbox.x0;
-        x0 = Math.min(ax, bx); x1 = Math.max(ax, bx);
-        y0 = Math.min(ay, by); y1 = Math.max(ay, by);
-      } else {
-        x0 = bbox.x0; y0 = bbox.y0; x1 = bbox.x1; y1 = bbox.y1;
-      }
-      return { x: x0 / scale, y: y0 / scale, w: (x1 - x0) / scale, h: (y1 - y0) / scale };
+      const pts = [
+        mapPoint(bbox.x0, bbox.y0, info), mapPoint(bbox.x1, bbox.y0, info),
+        mapPoint(bbox.x1, bbox.y1, info), mapPoint(bbox.x0, bbox.y1, info)
+      ];
+      const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+      const x = Math.min(...xs), y = Math.min(...ys);
+      return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
     }
 
     // ---- Overlay drawing ----------------------------------------------------
@@ -286,8 +306,12 @@
 
     // ---- OCR loop -----------------------------------------------------------
 
-    async function ocrPass(rotate90, tokens) {
-      const info = grabFrame(rotate90);
+    // Spines usually read top-to-bottom (-90 straightens them); +90 covers the
+    // other convention; 0 covers horizontal cover text. Try the likeliest first.
+    const ORIENTATIONS = [-90, 90, 0];
+
+    async function ocrPass(rotDeg, tokens) {
+      const info = grabFrame(video, video.videoWidth, video.videoHeight, rotDeg);
       const { data } = await worker.recognize(work);
       const words = (data.words || [])
         .filter(w => w.text && w.text.trim().length >= 2)
@@ -302,9 +326,13 @@
       const tokens = targetTokens(targetInput.value);
       while (scanning) {
         try {
-          // Two orientations: spines are usually vertical, but not always.
-          let res = await ocrPass(false, tokens);
-          if (!res && scanning) res = await ocrPass(true, tokens);
+          // Try each orientation; stop at the first that finds the book.
+          let res = null;
+          for (const rot of ORIENTATIONS) {
+            if (!scanning) break;
+            res = await ocrPass(rot, tokens);
+            if (res) break;
+          }
           if (!scanning) break;
           if (res) {
             drawBoxes(res.boxes);
@@ -328,6 +356,9 @@
       if (worker) return;
       setStatus("Loading OCR engine (first time only)…");
       worker = await Tesseract.createWorker("eng");
+      // PSM 11 = "sparse text": find as much text as possible, anywhere in the
+      // frame, without assuming a single block/column. Best for a busy shelf.
+      await worker.setParameters({ tessedit_pageseg_mode: "11" });
     }
 
     async function start() {
