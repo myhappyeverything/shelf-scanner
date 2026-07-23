@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Shelf Scanner — Find a Book on the Shelf</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #1a1d24;
+      --panel-2: #22262f;
+      --text: #e8eaed;
+      --muted: #9aa0aa;
+      --accent: #4ade80;
+      --accent-dim: #16351f;
+      --border: #2c313b;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overscroll-behavior: none;
+    }
+    body { display: flex; flex-direction: column; }
+
+    header {
+      padding: 12px 16px; background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+    }
+    header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+    header .sub { font-size: 12px; color: var(--muted); }
+
+    .controls {
+      padding: 12px 16px; background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex; gap: 8px; flex-shrink: 0;
+    }
+    .controls input {
+      flex: 1; min-width: 0;
+      padding: 12px 14px; font-size: 16px;
+      background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px;
+      outline: none;
+    }
+    .controls input:focus { border-color: var(--accent); }
+    button {
+      padding: 12px 16px; font-size: 15px; font-weight: 600;
+      border: none; border-radius: 10px; cursor: pointer;
+      background: var(--accent); color: #0a2313;
+      white-space: nowrap;
+    }
+    button:disabled { opacity: 0.45; }
+    button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+
+    #stage {
+      position: relative; flex: 1; min-height: 0;
+      background: #000; display: flex; align-items: center; justify-content: center;
+      overflow: hidden;
+    }
+    #video { max-width: 100%; max-height: 100%; display: block; }
+    #overlay {
+      position: absolute; top: 0; left: 0;
+      width: 100%; height: 100%;
+      pointer-events: none;
+    }
+    #placeholder {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 14px;
+      color: var(--muted); text-align: center; padding: 24px;
+    }
+    #placeholder svg { width: 56px; height: 56px; opacity: 0.5; }
+
+    #status {
+      padding: 10px 16px; background: var(--panel);
+      border-top: 1px solid var(--border);
+      font-size: 14px; color: var(--muted);
+      display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+      min-height: 44px;
+    }
+    #status.found { color: var(--accent); background: var(--accent-dim); font-weight: 600; }
+    #status.error { color: var(--danger); }
+    .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--muted); flex-shrink: 0;
+    }
+    .dot.scanning { background: var(--accent); animation: pulse 1s infinite; }
+    .dot.found { background: var(--accent); animation: none; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+    .hint { font-size: 12px; color: var(--muted); padding: 0 16px 10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>📚 Shelf Scanner</h1>
+      <div class="sub">Point at a shelf — it finds your book. Runs entirely on your phone.</div>
+    </div>
+  </header>
+
+  <div class="controls">
+    <input id="target" type="text" placeholder="Book title (and author, optional)" autocomplete="off" />
+    <button id="startBtn">Scan</button>
+  </div>
+
+  <div id="stage">
+    <video id="video" playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div id="placeholder">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+        <circle cx="12" cy="13" r="4"/>
+      </svg>
+      <div>Type the title you're looking for, then tap <b>Scan</b> and slowly pan across the shelf.</div>
+    </div>
+  </div>
+
+  <div id="status"><span class="dot"></span><span id="statusText">Enter a title to begin.</span></div>
+  <div class="hint">First scan downloads the OCR engine (~15&nbsp;MB), then works offline with no uploads.</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script>
+  (function () {
+    "use strict";
+
+    const video = document.getElementById("video");
+    const overlay = document.getElementById("overlay");
+    const octx = overlay.getContext("2d");
+    const startBtn = document.getElementById("startBtn");
+    const targetInput = document.getElementById("target");
+    const statusEl = document.getElementById("status");
+    const statusText = document.getElementById("statusText");
+    const placeholder = document.getElementById("placeholder");
+    const dot = statusEl.querySelector(".dot");
+
+    // Offscreen canvas used to grab + preprocess frames before OCR.
+    const work = document.createElement("canvas");
+    const wctx = work.getContext("2d", { willReadFrequently: true });
+
+    let stream = null;
+    let worker = null;
+    let scanning = false;
+    let loopRunning = false;
+
+    // Longest side we downscale each captured frame to before OCR.
+    // Smaller = faster but less accurate. 1000px is a decent balance.
+    const OCR_MAX_SIDE = 1000;
+
+    function setStatus(text, kind) {
+      statusText.textContent = text;
+      statusEl.className = kind || "";
+      dot.className = "dot" + (kind === "found" ? " found" : scanning ? " scanning" : "");
+    }
+
+    // ---- Fuzzy matching -----------------------------------------------------
+
+    function normalize(s) {
+      return s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+    }
+
+    // Significant tokens from the target (drop tiny / stop words).
+    const STOP = new Set(["the", "a", "an", "of", "and", "or", "to", "in", "for"]);
+    function targetTokens(s) {
+      return normalize(s).split(" ").filter(t => t.length >= 3 && !STOP.has(t));
+    }
+
+    function levenshtein(a, b) {
+      const m = a.length, n = b.length;
+      if (!m) return n; if (!n) return m;
+      let prev = new Array(n + 1);
+      for (let j = 0; j <= n; j++) prev[j] = j;
+      for (let i = 1; i <= m; i++) {
+        let cur = [i];
+        for (let j = 1; j <= n; j++) {
+          const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+          cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        }
+        prev = cur;
+      }
+      return prev[n];
+    }
+
+    function similarity(a, b) {
+      if (!a.length || !b.length) return 0;
+      const d = levenshtein(a, b);
+      return 1 - d / Math.max(a.length, b.length);
+    }
+
+    // Given OCR words (with boxes) and the target, decide if it's a match and
+    // return the boxes of the words that contributed.
+    const WORD_SIM = 0.72;      // how close a single word must be to count
+    function matchTarget(words, tokens) {
+      if (!tokens.length) return null;
+      const matchedBoxes = [];
+      let hit = 0;
+      for (const tok of tokens) {
+        let best = 0, bestWord = null;
+        for (const w of words) {
+          const sim = similarity(tok, w.norm);
+          if (sim > best) { best = sim; bestWord = w; }
+        }
+        if (best >= WORD_SIM && bestWord) { hit++; matchedBoxes.push(bestWord.box); }
+      }
+      const score = hit / tokens.length;
+      // Require most of a multi-word title, or an exact-ish hit on a 1-word title.
+      const need = tokens.length === 1 ? 1 : 0.6;
+      if (score >= need) return { score, boxes: matchedBoxes };
+      return null;
+    }
+
+    // ---- Frame capture + orientation passes --------------------------------
+
+    // Draw the current video frame into `work`, scaled down, at a given
+    // rotation (0 or 90 deg clockwise). Returns the scale + rotation info so we
+    // can map OCR boxes back to full video-frame coordinates.
+    function grabFrame(rotate90) {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      const scale = Math.min(1, OCR_MAX_SIDE / Math.max(vw, vh));
+      const sw = Math.round(vw * scale), sh = Math.round(vh * scale);
+      if (rotate90) {
+        work.width = sh; work.height = sw;
+        wctx.save();
+        wctx.translate(work.width, 0);
+        wctx.rotate(Math.PI / 2);
+        wctx.drawImage(video, 0, 0, sw, sh);
+        wctx.restore();
+      } else {
+        work.width = sw; work.height = sh;
+        wctx.drawImage(video, 0, 0, sw, sh);
+      }
+      // Light contrast boost + grayscale to help OCR on spines.
+      const img = wctx.getImageData(0, 0, work.width, work.height);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        let g = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+        g = (g - 128) * 1.35 + 128;            // contrast
+        g = g < 0 ? 0 : g > 255 ? 255 : g;
+        d[i] = d[i + 1] = d[i + 2] = g;
+      }
+      wctx.putImageData(img, 0, 0);
+      return { scale, rotate90, sw, sh };
+    }
+
+    // Map an OCR bbox (in `work` coords) back to full video-frame coords.
+    function mapBox(bbox, info) {
+      const { scale, rotate90, sw } = info;
+      let x0, y0, x1, y1;
+      if (rotate90) {
+        // work point (rx,ry) -> scaled-orig (ry, sw - rx)  [inverse of 90 CW]
+        const ax = bbox.y0, ay = sw - bbox.x1;
+        const bx = bbox.y1, by = sw - bbox.x0;
+        x0 = Math.min(ax, bx); x1 = Math.max(ax, bx);
+        y0 = Math.min(ay, by); y1 = Math.max(ay, by);
+      } else {
+        x0 = bbox.x0; y0 = bbox.y0; x1 = bbox.x1; y1 = bbox.y1;
+      }
+      return { x: x0 / scale, y: y0 / scale, w: (x1 - x0) / scale, h: (y1 - y0) / scale };
+    }
+
+    // ---- Overlay drawing ----------------------------------------------------
+
+    function sizeOverlay() {
+      overlay.width = video.videoWidth;
+      overlay.height = video.videoHeight;
+    }
+
+    function clearOverlay() { octx.clearRect(0, 0, overlay.width, overlay.height); }
+
+    function drawBoxes(boxes) {
+      clearOverlay();
+      octx.lineWidth = Math.max(3, overlay.width / 200);
+      octx.strokeStyle = "#4ade80";
+      octx.fillStyle = "rgba(74,222,128,0.22)";
+      octx.shadowColor = "#4ade80";
+      octx.shadowBlur = 18;
+      for (const b of boxes) {
+        const pad = octx.lineWidth;
+        octx.fillRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2);
+        octx.strokeRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2);
+      }
+      octx.shadowBlur = 0;
+    }
+
+    // ---- OCR loop -----------------------------------------------------------
+
+    async function ocrPass(rotate90, tokens) {
+      const info = grabFrame(rotate90);
+      const { data } = await worker.recognize(work);
+      const words = (data.words || [])
+        .filter(w => w.text && w.text.trim().length >= 2)
+        .map(w => ({ norm: normalize(w.text), box: mapBox(w.bbox, info) }))
+        .filter(w => w.norm.length >= 2);
+      return matchTarget(words, tokens);
+    }
+
+    async function scanLoop() {
+      if (loopRunning) return;
+      loopRunning = true;
+      const tokens = targetTokens(targetInput.value);
+      while (scanning) {
+        try {
+          // Two orientations: spines are usually vertical, but not always.
+          let res = await ocrPass(false, tokens);
+          if (!res && scanning) res = await ocrPass(true, tokens);
+          if (!scanning) break;
+          if (res) {
+            drawBoxes(res.boxes);
+            setStatus("Found it — highlighted on the shelf.", "found");
+          } else {
+            clearOverlay();
+            setStatus("Scanning… keep panning slowly across the spines.");
+          }
+        } catch (e) {
+          console.error(e);
+        }
+        // Yield briefly so the UI stays responsive between cycles.
+        await new Promise(r => setTimeout(r, 150));
+      }
+      loopRunning = false;
+    }
+
+    // ---- Start / stop -------------------------------------------------------
+
+    async function ensureWorker() {
+      if (worker) return;
+      setStatus("Loading OCR engine (first time only)…");
+      worker = await Tesseract.createWorker("eng");
+    }
+
+    async function start() {
+      const title = targetInput.value.trim();
+      if (!title) { setStatus("Enter a book title first.", "error"); return; }
+      try {
+        startBtn.disabled = true;
+        if (!stream) {
+          setStatus("Requesting camera…");
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 } },
+            audio: false
+          });
+          video.srcObject = stream;
+          await video.play();
+          await new Promise(res => {
+            if (video.videoWidth) return res();
+            video.onloadedmetadata = () => res();
+          });
+          placeholder.style.display = "none";
+          sizeOverlay();
+        }
+        await ensureWorker();
+        scanning = true;
+        startBtn.textContent = "Stop";
+        startBtn.disabled = false;
+        setStatus("Scanning… keep panning slowly across the spines.");
+        scanLoop();
+      } catch (e) {
+        console.error(e);
+        startBtn.disabled = false;
+        if (e && e.name === "NotAllowedError") {
+          setStatus("Camera permission denied. Allow camera access and retry.", "error");
+        } else {
+          setStatus("Couldn't start camera: " + (e && e.message ? e.message : e), "error");
+        }
+      }
+    }
+
+    function stop() {
+      scanning = false;
+      startBtn.textContent = "Scan";
+      clearOverlay();
+      setStatus("Stopped. Tap Scan to resume.");
+    }
+
+    startBtn.addEventListener("click", () => { scanning ? stop() : start(); });
+    targetInput.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); if (!scanning) start(); } });
+
+    window.addEventListener("beforeunload", () => {
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      if (worker) worker.terminate();
+    });
+  })();
+  </script>
+</body>
+</html>
