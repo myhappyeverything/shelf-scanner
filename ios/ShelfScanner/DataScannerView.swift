@@ -10,6 +10,13 @@ struct Quad: Identifiable {
     var bottomLeft: CGPoint
 }
 
+/// One piece of text Vision recognized this frame, for the diagnostics panel.
+struct ScannedText: Identifiable {
+    let id = UUID()
+    let transcript: String
+    let matched: Bool
+}
+
 /// Wraps VisionKit's live text scanner. Apple's on-device OCR handles text
 /// orientation (spines included), focus, and tracking for us — so all we do is
 /// filter the recognized items for the target title and publish highlight quads.
@@ -17,6 +24,7 @@ struct DataScannerView: UIViewControllerRepresentable {
     var targetTokens: [String]
     @Binding var highlights: [Quad]
     @Binding var matchFound: Bool
+    @Binding var recognized: [ScannedText]
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -70,9 +78,13 @@ struct DataScannerView: UIViewControllerRepresentable {
         private func refresh(_ items: [RecognizedItem]) {
             let tokens = parent.targetTokens
             var quads: [Quad] = []
+            var texts: [ScannedText] = []
             for item in items {
                 guard case let .text(text) = item else { continue }
-                if FuzzyMatcher.isMatch(recognizedText: text.transcript, tokens: tokens) {
+                let matched = FuzzyMatcher.isMatch(recognizedText: text.transcript,
+                                                   tokens: tokens)
+                texts.append(ScannedText(transcript: text.transcript, matched: matched))
+                if matched {
                     let b = item.bounds
                     quads.append(Quad(topLeft: b.topLeft,
                                       topRight: b.topRight,
@@ -83,6 +95,7 @@ struct DataScannerView: UIViewControllerRepresentable {
             DispatchQueue.main.async { [weak self] in
                 self?.parent.highlights = quads
                 self?.parent.matchFound = !quads.isEmpty
+                self?.parent.recognized = texts
             }
         }
     }

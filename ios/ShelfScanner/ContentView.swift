@@ -6,6 +6,8 @@ struct ContentView: View {
     @State private var scanning = false
     @State private var highlights: [Quad] = []
     @State private var matchFound = false
+    @State private var recognized: [ScannedText] = []
+    @State private var showDiagnostics = true
     @FocusState private var titleFocused: Bool
 
     private var tokens: [String] { FuzzyMatcher.targetTokens(title) }
@@ -56,13 +58,49 @@ struct ContentView: View {
             if scanning && scannerReady {
                 DataScannerView(targetTokens: tokens,
                                 highlights: $highlights,
-                                matchFound: $matchFound)
+                                matchFound: $matchFound,
+                                recognized: $recognized)
                 HighlightOverlay(quads: highlights)
+                if showDiagnostics {
+                    diagnosticsPanel
+                        .frame(maxWidth: .infinity, maxHeight: .infinity,
+                               alignment: .bottom)
+                }
             } else {
                 placeholder
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Diagnostics
+
+    private var diagnosticsPanel: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Matching: " + (tokens.isEmpty ? "—" : tokens.joined(separator: " · ")))
+                .foregroundStyle(.white)
+            Text("Recognized \(recognized.count) text item(s) this frame:")
+                .foregroundStyle(.white.opacity(0.65))
+            if recognized.isEmpty {
+                Text("None yet — if this stays empty while pointed at spines, Vision isn't reading the rotated text.")
+                    .foregroundStyle(.yellow.opacity(0.9))
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(recognized) { t in
+                            Text((t.matched ? "✓ " : "• ") + t.transcript)
+                                .foregroundStyle(t.matched ? .green : .white.opacity(0.85))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 150)
+            }
+        }
+        .font(.caption2.monospaced())
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.black.opacity(0.6))
     }
 
     private var placeholder: some View {
@@ -104,6 +142,13 @@ struct ContentView: View {
                 .font(.subheadline)
                 .disabled(!CloudFallback.isConfigured)
             }
+            Button {
+                showDiagnostics.toggle()
+            } label: {
+                Image(systemName: showDiagnostics ? "ladybug.fill" : "ladybug")
+            }
+            .font(.subheadline)
+            .tint(showDiagnostics ? .green : .secondary)
         }
         .padding(12)
         .background(Color(.secondarySystemBackground))
