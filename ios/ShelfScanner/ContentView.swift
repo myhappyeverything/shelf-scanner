@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var scanning = false
     @State private var confirmed = false
     @State private var boxes: [OverlayBox] = []
+    @State private var marker: FoundMarker?
     @State private var recognized: [ScannedText] = []
     @State private var trackingStatus = "—"
     @State private var showDiagnostics = true
@@ -59,8 +60,10 @@ struct ContentView: View {
                               recognized: $recognized,
                               boxes: $boxes,
                               confirmed: $confirmed,
+                              marker: $marker,
                               trackingStatus: $trackingStatus)
                 BoxesOverlay(boxes: boxes)
+                MarkerOverlay(marker: marker)
                 if confirmed {
                     Text("✓ Found on this shelf")
                         .font(.subheadline.bold())
@@ -167,9 +170,9 @@ struct ContentView: View {
 
     private var statusText: String {
         if !scanning { return "Enter a title to begin." }
-        return confirmed
-            ? "Found it — highlighted in green."
-            : "Scanning… pan slowly across the spines."
+        if let m = marker, !m.onScreen { return "Found it — follow the arrow back." }
+        if confirmed { return "Found it — highlighted in green." }
+        return "Scanning… pan slowly across the spines."
     }
 
     // MARK: - Actions
@@ -183,6 +186,7 @@ struct ContentView: View {
     private func stop() {
         scanning = false
         boxes = []
+        marker = nil
         recognized = []
         confirmed = false
         trackingStatus = "—"
