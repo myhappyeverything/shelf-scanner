@@ -85,9 +85,8 @@ struct ARScannerView: UIViewRepresentable {
 
             ocrBusy = true
             let buffer = frame.capturedImage
-            let display = frame.displayTransform(for: .portrait, viewportSize: viewSize)
             ocrQueue.async { [weak self] in
-                self?.runOCR(buffer, display: display, viewSize: viewSize)
+                self?.runOCR(buffer, viewSize: viewSize)
             }
         }
 
@@ -109,10 +108,14 @@ struct ARScannerView: UIViewRepresentable {
 
         // MARK: OCR
 
-        private func runOCR(_ buffer: CVPixelBuffer,
-                            display: CGAffineTransform, viewSize: CGSize) {
+        private func runOCR(_ buffer: CVPixelBuffer, viewSize: CGSize) {
             defer { ocrBusy = false }
             let tokens = parent.targetTokens
+
+            // Native captured image is landscape; passing .right to Vision makes
+            // it upright portrait, so the upright image dimensions are swapped.
+            let uprightW = CGFloat(CVPixelBufferGetHeight(buffer))
+            let uprightH = CGFloat(CVPixelBufferGetWidth(buffer))
 
             let upright = recognize(buffer, orientation: .right)
             let rotated = recognize(buffer, orientation: .up)
@@ -125,7 +128,9 @@ struct ARScannerView: UIViewRepresentable {
             for (text, box) in upright {
                 let matched = FuzzyMatcher.isMatch(recognizedText: text, tokens: tokens)
                 scanned.append(ScannedText(transcript: text, matched: matched))
-                overlay.append(OverlayBox(quad: viewQuad(for: box, display: display,
+                overlay.append(OverlayBox(quad: viewQuad(for: box,
+                                                         imageW: uprightW,
+                                                         imageH: uprightH,
                                                          size: viewSize),
                                           matched: matched))
                 if matched { matchedThisCycle = true }
@@ -169,13 +174,21 @@ struct ARScannerView: UIViewRepresentable {
             }
         }
 
-        /// Map a Vision box (normalized, bottom-left origin) to AR-view points.
-        /// `displayTransform` handles ARKit's camera aspect-fill + orientation.
-        private func viewQuad(for box: CGRect, display: CGAffineTransform,
+        /// Map a Vision box (normalized, bottom-left origin, in the upright
+        /// portrait image) to AR-view points. ARView shows the camera with
+        /// aspect-fill (scale to cover, crop overflow, centered), so we replicate
+        /// that exactly instead of relying on displayTransform's orientation.
+        private func viewQuad(for box: CGRect, imageW: CGFloat, imageH: CGFloat,
                               size: CGSize) -> Quad {
-            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-                let p = CGPoint(x: x, y: 1 - y).applying(display)
-                return CGPoint(x: p.x * size.width, y: p.y * size.height)
+            let scale = max(size.width / imageW, size.height / imageH)
+            let scaledW = imageW * scale, scaledH = imageH * scale
+            let offsetX = (size.width - scaledW) / 2
+            let offsetY = (size.height - scaledH) / 2
+            func pt(_ nx: CGFloat, _ ny: CGFloat) -> CGPoint {
+                // nx/ny are normalized, bottom-left origin. Flip y to top-left.
+                let px = nx * imageW
+                let py = (1 - ny) * imageH
+                return CGPoint(x: px * scale + offsetX, y: py * scale + offsetY)
             }
             return Quad(topLeft: pt(box.minX, box.maxY),
                         topRight: pt(box.maxX, box.maxY),
@@ -202,7 +215,7 @@ struct BoxesOverlay: View {
                     context.fill(path, with: .color(.green.opacity(0.25)))
                     context.stroke(path, with: .color(.green), lineWidth: 3)
                 } else {
-                    context.stroke(path, with: .color(.white.opacity(0.3)), lineWidth: 1)
+                    context.stroke(path, with: .color(.cyan.opacity(0.6)), lineWidth: 1.5)
                 }
             }
         }
