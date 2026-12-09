@@ -4,8 +4,8 @@ import ARKit
 struct ContentView: View {
     @State private var title = ""
     @State private var scanning = false
-    @State private var matchFound = false
-    @State private var marker: FoundMarker?
+    @State private var confirmed = false
+    @State private var boxes: [OverlayBox] = []
     @State private var recognized: [ScannedText] = []
     @State private var trackingStatus = "—"
     @State private var showDiagnostics = true
@@ -57,10 +57,20 @@ struct ContentView: View {
             if scanning && scannerReady {
                 ARScannerView(targetTokens: tokens,
                               recognized: $recognized,
-                              marker: $marker,
-                              matchFound: $matchFound,
+                              boxes: $boxes,
+                              confirmed: $confirmed,
                               trackingStatus: $trackingStatus)
-                MarkerOverlay(marker: marker)
+                BoxesOverlay(boxes: boxes)
+                if confirmed {
+                    Text("✓ Found on this shelf")
+                        .font(.subheadline.bold())
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.green).foregroundStyle(.black)
+                        .clipShape(Capsule())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity,
+                               alignment: .top)
+                        .padding(.top, 12)
+                }
                 if showDiagnostics {
                     diagnosticsPanel
                         .frame(maxWidth: .infinity, maxHeight: .infinity,
@@ -127,7 +137,7 @@ struct ContentView: View {
                 .frame(width: 10, height: 10)
             Text(statusText)
                 .font(.subheadline)
-                .foregroundStyle(matchFound ? Color.green : Color.secondary)
+                .foregroundStyle(confirmed ? Color.green : Color.secondary)
             Spacer()
             if scanning {
                 Button {
@@ -151,17 +161,15 @@ struct ContentView: View {
     }
 
     private var statusColor: Color {
-        if matchFound { return .green }
+        if confirmed { return .green }
         return scanning ? .green.opacity(0.6) : .secondary
     }
 
     private var statusText: String {
         if !scanning { return "Enter a title to begin." }
-        guard matchFound else { return "Scanning… pan slowly across the spines." }
-        if let m = marker, !m.onScreen {
-            return "Found it — follow the arrow back."
-        }
-        return "Found it — highlighted on the shelf."
+        return confirmed
+            ? "Found it — highlighted in green."
+            : "Scanning… pan slowly across the spines."
     }
 
     // MARK: - Actions
@@ -174,9 +182,9 @@ struct ContentView: View {
 
     private func stop() {
         scanning = false
-        marker = nil
+        boxes = []
         recognized = []
-        matchFound = false
+        confirmed = false
         trackingStatus = "—"
     }
 }

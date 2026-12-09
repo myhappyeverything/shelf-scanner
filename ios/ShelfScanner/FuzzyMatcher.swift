@@ -11,7 +11,8 @@ enum FuzzyMatcher {
         ["the", "a", "an", "of", "and", "or", "to", "in", "for"]
 
     /// How close a single word must be (0–1) to count as matching a target token.
-    static let wordSimilarityThreshold = 0.72
+    /// Raised from 0.72 so near-misses like "golf" vs "wolf" (0.75) no longer pass.
+    static let wordSimilarityThreshold = 0.82
 
     // MARK: - Normalization
 
@@ -56,13 +57,14 @@ enum FuzzyMatcher {
         return 1 - Double(d) / Double(max(a.count, b.count))
     }
 
-    /// Score one target token against one recognized word. Substring containment
-    /// (either direction) is a strong hit — rescues "wolf" inside "redwolf" or a
-    /// dropped letter ("wol"). Otherwise fall back to edit-distance similarity.
+    /// Score one target token against one recognized word. Full containment of
+    /// the target token in the word is a strong hit (rescues "wolf" inside
+    /// "redwolf"/"wolff"); the reverse (word inside token) only counts when the
+    /// word is substantial, so short fragments like "red" don't match "fred".
+    /// Otherwise fall back to edit-distance similarity.
     static func tokenScore(_ token: String, _ word: String) -> Double {
-        if word.count >= 3, word.contains(token) || token.contains(word) {
-            return 1
-        }
+        if word.contains(token) { return 1 }
+        if word.count >= 4, token.contains(word) { return 1 }
         return similarity(token, word)
     }
 
