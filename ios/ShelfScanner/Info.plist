@@ -23,7 +23,10 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Shelf Scanner uses the camera to read book spines and find the book you're looking for.</string>
 	<key>UILaunchScreen</key>
-	<dict/>
+	<dict>
+		<key>UIColorName</key>
+		<string>AccentColor</string>
+	</dict>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

@@ -27,6 +27,7 @@ targets:
       properties:
         CFBundleDisplayName: Shelf Scanner
         NSCameraUsageDescription: "Shelf Scanner uses the camera to read book spines and find the book you're looking for."
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: AccentColor
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

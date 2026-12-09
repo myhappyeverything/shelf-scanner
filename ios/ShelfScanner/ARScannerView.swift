@@ -296,9 +296,11 @@ struct ARScannerView: UIViewRepresentable {
     }
 }
 
-/// Draws recognized-text boxes over the live feed: all text faint, matches green.
+/// Draws the matched-book highlight. In `debug` mode it also outlines every
+/// other recognized text box (cyan) for calibration.
 struct BoxesOverlay: View {
     let boxes: [OverlayBox]
+    var debug: Bool = false
 
     var body: some View {
         Canvas { context, _ in
@@ -310,10 +312,10 @@ struct BoxesOverlay: View {
                 path.addLine(to: b.quad.bottomLeft)
                 path.closeSubpath()
                 if b.matched {
-                    context.fill(path, with: .color(.green.opacity(0.25)))
-                    context.stroke(path, with: .color(.green), lineWidth: 3)
-                } else {
-                    context.stroke(path, with: .color(.cyan.opacity(0.6)), lineWidth: 1.5)
+                    context.fill(path, with: .color(Theme.success.opacity(0.22)))
+                    context.stroke(path, with: .color(Theme.success), lineWidth: 3)
+                } else if debug {
+                    context.stroke(path, with: .color(.cyan.opacity(0.55)), lineWidth: 1.5)
                 }
             }
         }
