@@ -1,20 +1,19 @@
 import SwiftUI
-import VisionKit
+import ARKit
 
 struct ContentView: View {
     @State private var title = ""
     @State private var scanning = false
-    @State private var highlights: [Quad] = []
     @State private var matchFound = false
+    @State private var marker: FoundMarker?
     @State private var recognized: [ScannedText] = []
+    @State private var trackingStatus = "—"
     @State private var showDiagnostics = true
     @FocusState private var titleFocused: Bool
 
     private var tokens: [String] { FuzzyMatcher.targetTokens(title) }
 
-    private var scannerReady: Bool {
-        DataScannerViewController.isSupported && DataScannerViewController.isAvailable
-    }
+    private var scannerReady: Bool { ARWorldTrackingConfiguration.isSupported }
 
     private var canStart: Bool {
         !title.trimmingCharacters(in: .whitespaces).isEmpty
@@ -56,11 +55,12 @@ struct ContentView: View {
         ZStack {
             Color.black
             if scanning && scannerReady {
-                DataScannerView(targetTokens: tokens,
-                                highlights: $highlights,
-                                matchFound: $matchFound,
-                                recognized: $recognized)
-                HighlightOverlay(quads: highlights)
+                ARScannerView(targetTokens: tokens,
+                              recognized: $recognized,
+                              marker: $marker,
+                              matchFound: $matchFound,
+                              trackingStatus: $trackingStatus)
+                MarkerOverlay(marker: marker)
                 if showDiagnostics {
                     diagnosticsPanel
                         .frame(maxWidth: .infinity, maxHeight: .infinity,
@@ -71,6 +71,21 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+    }
+
+    private var placeholder: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "camera.viewfinder")
+                .font(.system(size: 54))
+                .foregroundStyle(.secondary)
+            Text(scannerReady
+                 ? "Enter a title and tap Scan, then pan across the shelf."
+                 : "This needs a real iPhone (ARKit + camera). Run on a device to try it.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 32)
+        }
     }
 
     // MARK: - Diagnostics
@@ -79,10 +94,10 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Matching: " + (tokens.isEmpty ? "—" : tokens.joined(separator: " · ")))
                 .foregroundStyle(.white)
-            Text("Recognized \(recognized.count) text item(s) this frame:")
+            Text("Tracking: \(trackingStatus)   ·   Recognized \(recognized.count) item(s):")
                 .foregroundStyle(.white.opacity(0.65))
             if recognized.isEmpty {
-                Text("None yet — if this stays empty while pointed at spines, Vision isn't reading the rotated text.")
+                Text("None yet. ↻ marks text read in the rotated (spine) pass.")
                     .foregroundStyle(.yellow.opacity(0.9))
             } else {
                 ScrollView {
@@ -103,25 +118,6 @@ struct ContentView: View {
         .background(.black.opacity(0.6))
     }
 
-    private var placeholder: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "camera.viewfinder")
-                .font(.system(size: 54))
-                .foregroundStyle(.secondary)
-            Text(placeholderText)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 32)
-        }
-    }
-
-    private var placeholderText: String {
-        if !scannerReady {
-            return "Live scanning needs a real iPhone (camera + Neural Engine). Run on a device to try it."
-        }
-        return "Enter a title and tap Scan, then slowly pan across the shelf."
-    }
-
     // MARK: - Status bar
 
     private var statusBar: some View {
@@ -135,7 +131,7 @@ struct ContentView: View {
             Spacer()
             if scanning {
                 Button {
-                    // TODO: capture current frame and call CloudFallback.locate(...)
+                    // TODO: capture a high-res frame and call CloudFallback.locate(...)
                 } label: {
                     Label("Search harder", systemImage: "cloud")
                 }
@@ -161,8 +157,11 @@ struct ContentView: View {
 
     private var statusText: String {
         if !scanning { return "Enter a title to begin." }
-        if matchFound { return "Found it — highlighted on the shelf." }
-        return "Scanning… pan slowly across the spines."
+        guard matchFound else { return "Scanning… pan slowly across the spines." }
+        if let m = marker, !m.onScreen {
+            return "Found it — follow the arrow back."
+        }
+        return "Found it — highlighted on the shelf."
     }
 
     // MARK: - Actions
@@ -175,8 +174,10 @@ struct ContentView: View {
 
     private func stop() {
         scanning = false
-        highlights = []
+        marker = nil
+        recognized = []
         matchFound = false
+        trackingStatus = "—"
     }
 }
 

@@ -9,9 +9,9 @@
 /* Begin PBXBuildFile section */
 		331D63C8D4815C5DC35C0BC3 /* ShelfScannerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED9BE2F16DAC910465013078 /* ShelfScannerApp.swift */; };
 		5D2AB60C91FB7B60153A7B4B /* CloudFallback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BD7C12B6306300DC19C596B /* CloudFallback.swift */; };
+		66B25643B81859013C7FEC46 /* ARScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B06E195EF97AA5D9E8F62BE4 /* ARScannerView.swift */; };
 		A8C88DB54A9E31ED7F7C4B98 /* FuzzyMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDCF90511441C5F9C734F64F /* FuzzyMatcher.swift */; };
 		B324AB11ECE9C9281EACE45E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BE7B386E82E93B8FDF564008 /* Assets.xcassets */; };
-		C842F8B04F0EC5290728AFE8 /* DataScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A78DC88FF02E364C33547A /* DataScannerView.swift */; };
 		CB6A4B0E1FB72DAF4EE09D5E /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 003960FA675574324F839195 /* ContentView.swift */; };
 /* End PBXBuildFile section */
 
@@ -19,9 +19,9 @@
 		003960FA675574324F839195 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		12E6D68512D8FEDAE0757566 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1BD7C12B6306300DC19C596B /* CloudFallback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudFallback.swift; sourceTree = "<group>"; };
-		6525D13E442772E440E0263B /* ShelfScanner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShelfScanner.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6525D13E442772E440E0263B /* ShelfScanner.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ShelfScanner.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B06E195EF97AA5D9E8F62BE4 /* ARScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ARScannerView.swift; sourceTree = "<group>"; };
 		BE7B386E82E93B8FDF564008 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		C4A78DC88FF02E364C33547A /* DataScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataScannerView.swift; sourceTree = "<group>"; };
 		CDCF90511441C5F9C734F64F /* FuzzyMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuzzyMatcher.swift; sourceTree = "<group>"; };
 		ED9BE2F16DAC910465013078 /* ShelfScannerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfScannerApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -46,10 +46,10 @@
 		BDD6A555ABC9971C4809B963 /* ShelfScanner */ = {
 			isa = PBXGroup;
 			children = (
+				B06E195EF97AA5D9E8F62BE4 /* ARScannerView.swift */,
 				BE7B386E82E93B8FDF564008 /* Assets.xcassets */,
 				1BD7C12B6306300DC19C596B /* CloudFallback.swift */,
 				003960FA675574324F839195 /* ContentView.swift */,
-				C4A78DC88FF02E364C33547A /* DataScannerView.swift */,
 				CDCF90511441C5F9C734F64F /* FuzzyMatcher.swift */,
 				12E6D68512D8FEDAE0757566 /* Info.plist */,
 				ED9BE2F16DAC910465013078 /* ShelfScannerApp.swift */,
@@ -127,9 +127,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				66B25643B81859013C7FEC46 /* ARScannerView.swift in Sources */,
 				5D2AB60C91FB7B60153A7B4B /* CloudFallback.swift in Sources */,
 				CB6A4B0E1FB72DAF4EE09D5E /* ContentView.swift in Sources */,
-				C842F8B04F0EC5290728AFE8 /* DataScannerView.swift in Sources */,
 				A8C88DB54A9E31ED7F7C4B98 /* FuzzyMatcher.swift in Sources */,
 				331D63C8D4815C5DC35C0BC3 /* ShelfScannerApp.swift in Sources */,
 			);
@@ -144,7 +144,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 9FCW9UWF9D;
 				INFOPLIST_FILE = ShelfScanner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -228,7 +227,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 9FCW9UWF9D;
 				INFOPLIST_FILE = ShelfScanner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
